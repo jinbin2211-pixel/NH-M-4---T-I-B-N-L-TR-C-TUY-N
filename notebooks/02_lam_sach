@@ -1,0 +1,55 @@
+import pandas as pd
+import numpy as np
+
+# 1. Đọc dữ liệu gốc từ thư mục data/raw/ (không sửa file gốc)
+# Lưu ý: Nếu dùng file .csv, đổi dòng dưới thành:
+# df = pd.read_csv('../data/raw/OnlineRetail.csv', encoding='ISO-8859-1')
+raw_path = '../data/raw/OnlineRetail.xlsx'
+df = pd.read_excel(raw_path)
+print("Kích thước ban đầu:", df.shape)
+
+# 2. Kiểm tra sơ bộ lỗi dữ liệu
+print("\n=== SỐ DÒNG TRÙNG LẶP ===")
+print(df.duplicated().sum())
+print("\n=== SỐ GIÁ TRỊ THIẾU THEO CỘT ===")
+print(df.isnull().sum())
+print("\n=== THỐNG KÊ SỐ LƯỢNG VÀ ĐƠN GIÁ ===")
+print(df[['Quantity', 'UnitPrice']].describe())
+
+# 3. Xóa trùng lặp và chuẩn hóa kiểu dữ liệu
+df = df.drop_duplicates().copy()
+df['InvoiceNo'] = df['InvoiceNo'].astype(str)
+df['InvoiceDate'] = pd.to_datetime(df['InvoiceDate'])
+df['Description'] = df['Description'].astype(str).str.strip()
+print("\nKích thước sau khi xóa trùng lặp:", df.shape)
+
+# 4. Tách riêng đơn hàng bị hủy (InvoiceNo bắt đầu bằng 'C')
+is_cancelled = df['InvoiceNo'].str.startswith('C')
+df_cancelled = df[is_cancelled].copy()
+df_valid = df[~is_cancelled].copy()
+print(f"Số dòng đơn bị hủy: {len(df_cancelled)}")
+print(f"Số dòng giao dịch còn lại: {len(df_valid)}")
+
+# 5. Làm sạch bảng giao dịch hợp lệ
+df_clean = df_valid[(df_valid['Quantity'] > 0) & (df_valid['UnitPrice'] > 0)].copy()
+df_clean = df_clean.dropna(subset=['CustomerID']).copy()
+df_clean['CustomerID'] = df_clean['CustomerID'].astype(int).astype(str)
+
+# Loại bỏ các mã đặc biệt không phải sản phẩm bán lẻ (phí ship, giảm giá, chỉnh tay...)
+special_codes = ['POST', 'D', 'M', 'BANK CHARGES', 'PADS', 'DOT', 'C2', 'CRUK']
+df_clean = df_clean[~df_clean['StockCode'].astype(str).isin(special_codes)].copy()
+
+# 6. Tạo các cột mới phục vụ phân tích (Feature Engineering)
+df_clean['TotalPrice'] = df_clean['Quantity'] * df_clean['UnitPrice']
+df_clean['YearMonth'] = df_clean['InvoiceDate'].dt.to_period('M').astype(str)
+df_clean['Month'] = df_clean['InvoiceDate'].dt.month
+df_clean['DayOfWeek'] = df_clean['InvoiceDate'].dt.day_name()
+df_clean['Hour'] = df_clean['InvoiceDate'].dt.hour
+
+# 7. Lưu 2 file dữ liệu sạch vào thư mục data/
+df_clean.to_csv('../data/online_retail_clean.csv', index=False)
+df_cancelled.to_csv('../data/online_retail_cancelled.csv', index=False)
+
+print("\n=== HOÀN TẤT LÀM SẠCH ===")
+print("- ../data/online_retail_clean.csv:", df_clean.shape)
+print("- ../data/online_retail_cancelled.csv:", df_cancelled.shape)
